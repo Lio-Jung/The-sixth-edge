@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>육각 드래곤스위퍼</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div id="stats">
+      <span>HP <b id="hp"></b></span>
+      <span>레벨 <b id="level"></b></span>
+      <span>경험치 <b id="exp"></b></span>
+      <span>남은 턴 <b id="turns"></b></span>
+      <span>이동력 <b id="moves"></b></span>
+    </div>
+    <div id="buttons">
+      <button id="roll">🎲 주사위 굴리기 (턴 종료)</button>
+      <button id="tent"></button>
+    </div>
+  </header>
+
+  <main id="map"></main>
+  <div id="log" aria-live="polite"></div>
+
+  <div id="overlay" hidden>
+    <div id="popup">
+      <h2>💀 사망 (게임 오버)</h2>
+      <p id="result"></p>
+      <button id="restart">다시 시작</button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
