@@ -1,11 +1,17 @@
-const size = 40;
-const tilt = Math.sin((70 * Math.PI) / 180); // 70도 위에서 내려다본 각도
-const lens = 0.25; // 볼록렌즈 왜곡 강도
+const size = 44;
+const depth = 10; // 타일 옆면 두께
+const tilt = 0.9; // 비스듬히 내려다보는 세로 비율
+const lens = 0.3; // 볼록렌즈 왜곡 강도
+const screenwidth = 1280;
+const screenheight = 720;
 const directions = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 const el = (id) => document.getElementById(id);
 let state;
 let drag = null;
 let dragged = false;
+let hits = []; // 클릭 판정용 화면상 타일 모양
+let hover = null;
+let scale = 1;
 
 const rand = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const key = (q, r) => q + ',' + r;
@@ -140,8 +146,8 @@ async function endturn() {
   // 빛나는 주사위가 이동력 숫자로 날아감
   const from = dice.getBoundingClientRect();
   const to = el('moves').getBoundingClientRect();
-  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
-  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  const dx = (to.left + to.width / 2 - (from.left + from.width / 2)) / scale;
+  const dy = (to.top + to.height / 2 - (from.top + from.height / 2)) / scale;
   const fly = dice.animate(
     [{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(.15)`, opacity: 0.8 }],
     { duration: 600, easing: 'ease-in', fill: 'forwards' }
@@ -172,13 +178,6 @@ function usetent() {
   render();
 }
 
-function svgnode(tag, attributes, parent) {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const name in attributes) node.setAttribute(name, attributes[name]);
-  parent.appendChild(node);
-  return node;
-}
-
 const center = (tile) => ({
   x: size * Math.sqrt(3) * (tile.q + tile.r / 2),
   y: size * 1.5 * tile.r,
@@ -199,80 +198,156 @@ function render() {
   });
   el('endturn').hidden = state.moves > 0 || state.rolling || state.over;
 
-  const map = el('map');
-  const width = map.clientWidth;
-  const height = map.clientHeight;
-  const radius = Math.hypot(width, height) / 2;
-  map.textContent = '';
-  const svg = svgnode('svg', { viewBox: `${-width / 2} ${-height / 2} ${width} ${height}` }, map);
+  drawmap();
+}
 
-  // 월드 좌표 -> 화면 좌표 (기울기 + 화면 중앙 기준 볼록렌즈)
-  const project = (x, y) => {
-    const dx = x - state.camera.x;
-    const dy = (y - state.camera.y) * tilt;
-    const scale = 1 / Math.sqrt(1 + lens * ((dx * dx + dy * dy) / (radius * radius)));
-    return { x: dx * scale, y: dy * scale, scale };
-  };
+// 월드 좌표 -> 화면 좌표 (기울기 + 화면 중앙 기준 볼록렌즈)
+function project(x, y) {
+  const dx = x - state.camera.x;
+  const dy = (y - state.camera.y) * tilt;
+  const radius = Math.hypot(screenwidth, screenheight) / 2;
+  const factor = 1 / Math.sqrt(1 + lens * ((dx * dx + dy * dy) / (radius * radius)));
+  return { x: screenwidth / 2 + dx * factor, y: screenheight / 2 + dy * factor, factor };
+}
 
-  // 플레이어 타일을 마지막에 그려 테두리가 가려지지 않게 함
-  const tiles = [...state.tiles.values()].sort((a, b) => (a === state.pos) - (b === state.pos));
+function fillshape(ctx, points, color) {
+  ctx.beginPath();
+  points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
 
+// [윗면, 옆면] 색상
+const colors = {
+  hidden: ['#435366', '#26323f'],
+  reachable: ['#5d7896', '#354658'],
+  hover: ['#7696b8', '#354658'],
+  empty: ['#e6dcc3', '#9d937a'],
+  monster: ['#e07a70', '#94453e'],
+  chest: ['#f2c14e', '#a37c22'],
+  spring: ['#74cbe0', '#3d8294'],
+};
+
+function drawmap() {
+  const ctx = el('map').getContext('2d');
+  ctx.clearRect(0, 0, screenwidth, screenheight);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  hits = [];
+
+  // 뒤(위쪽)에서 앞(아래쪽) 순서로 그림
+  const tiles = [...state.tiles.values()].sort((a, b) => a.r - b.r);
   tiles.forEach((tile) => {
     const { x, y } = center(tile);
-    const reachable = !tile.open && neighbors(tile).some((n) => n.open);
-    let style = tile.open ? `open ${tile.type}` : 'hidden';
-    if (reachable) style += ' reachable';
-    if (tile === state.pos) style += ' player';
+    const middle = project(x, y);
+    if (middle.x < -size || middle.x > screenwidth + size || middle.y < -size || middle.y > screenheight + size) return;
 
-    const group = svgnode('g', { class: 'tile ' + style }, svg);
-    const corners = [0, 1, 2, 3, 4, 5].map((i) => {
+    const top = [0, 1, 2, 3, 4, 5].map((i) => {
       const angle = (Math.PI / 180) * (60 * i - 30);
-      const point = project(x + size * Math.cos(angle), y + size * Math.sin(angle));
-      return `${point.x},${point.y}`;
+      return project(x + size * 0.92 * Math.cos(angle), y + size * 0.92 * Math.sin(angle));
     });
-    svgnode('polygon', { points: corners.join(' ') }, group);
-    const write = (content, dy) => {
-      const point = project(x, y + dy);
-      svgnode('text', { x: point.x, y: point.y, style: `font-size:${20 * point.scale}px` }, group).textContent = content;
-    };
+    const lower = top.map((p) => ({ x: p.x, y: p.y + depth * p.factor }));
+    const reachable = !tile.open && neighbors(tile).some((n) => n.open);
+    let kind = tile.open ? tile.type : reachable ? 'reachable' : 'hidden';
+    if (reachable && tile === hover) kind = 'hover';
+    const [face, side] = colors[kind];
 
+    // 아래쪽 옆면 3개 (꼭짓점 0-1-2-3)
+    for (let i = 0; i < 3; i++) fillshape(ctx, [top[i], top[i + 1], lower[i + 1], lower[i]], side);
+    fillshape(ctx, top, face);
+    if (tile === state.pos) {
+      ctx.strokeStyle = '#2ee66b';
+      ctx.lineWidth = 5 * middle.factor;
+      ctx.stroke();
+    }
+
+    const write = (content, dy) => {
+      const p = project(x, y + dy);
+      ctx.font = `700 ${23 * p.factor}px system-ui, sans-serif`;
+      ctx.fillStyle = !tile.open ? (reachable ? '#fff' : '#9fb0c2') : '#17212b';
+      ctx.fillText(content, p.x, p.y);
+    };
     if (!tile.open) {
       write('?', 0);
     } else if (tile.q !== 0 || tile.r !== 0) {
-      // 아직 열리지 않은 인접 몬스터의 공격력 합
       const danger = neighbors(tile)
         .filter((n) => !n.open && n.type === 'monster')
         .reduce((sum, n) => sum + n.attack, 0);
       const icon = { monster: '💀', chest: '📦', spring: '⛲' }[tile.type];
-      if (icon) write(icon, -10);
-      write(danger, icon ? 13 : 0);
+      if (icon) write(icon, -12);
+      write(danger, icon ? 17 : 0);
     }
-    group.addEventListener('click', () => {
-      if (!dragged) clicktile(tile);
-    });
+    hits.push({ tile, points: top });
   });
 }
 
-// 마우스 드래그로 지도 이동
-el('map').addEventListener('pointerdown', (event) => {
+// 화면 좌표에 있는 타일 찾기
+function tileat(event) {
+  const rect = el('map').getBoundingClientRect();
+  const x = (event.clientX - rect.left) / scale;
+  const y = (event.clientY - rect.top) / scale;
+  const hit = hits.find(({ points }) =>
+    points.reduce((inside, a, i) => {
+      const b = points[(i + 5) % 6];
+      const crosses = a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x;
+      return crosses ? !inside : inside;
+    }, false)
+  );
+  return hit ? hit.tile : null;
+}
+
+// 16:9 비율을 유지하며 브라우저 화면에 맞춤
+function fit() {
+  const width = document.documentElement.clientWidth;
+  const height = document.documentElement.clientHeight;
+  scale = Math.min(width / screenwidth, height / screenheight);
+  el('game').style.transform = `translate(-50%, -50%) scale(${scale})`;
+  const canvas = el('map');
+  const ratio = scale * window.devicePixelRatio;
+  canvas.width = Math.round(screenwidth * ratio);
+  canvas.height = Math.round(screenheight * ratio);
+  canvas.getContext('2d').setTransform(ratio, 0, 0, ratio, 0, 0);
+  render();
+}
+
+// 마우스/터치: 드래그는 시점 이동, 짧게 누르면 타일 선택
+const canvas = el('map');
+canvas.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  canvas.setPointerCapture(event.pointerId);
   drag = { x: event.clientX, y: event.clientY, camera: { ...state.camera } };
   dragged = false;
 });
-window.addEventListener('pointermove', (event) => {
-  if (!drag) return;
+canvas.addEventListener('pointermove', (event) => {
+  if (!event.isPrimary) return;
+  if (!drag) {
+    const tile = tileat(event);
+    if (tile !== hover) {
+      hover = tile;
+      drawmap();
+    }
+    return;
+  }
   const dx = event.clientX - drag.x;
   const dy = event.clientY - drag.y;
-  if (!dragged && Math.hypot(dx, dy) < 6) return;
+  if (!dragged && Math.hypot(dx, dy) < 10) return;
   dragged = true;
-  state.camera = { x: drag.camera.x - dx, y: drag.camera.y - dy / tilt };
-  render();
+  state.camera = { x: drag.camera.x - dx / scale, y: drag.camera.y - dy / scale / tilt };
+  drawmap();
 });
-window.addEventListener('pointerup', () => (drag = null));
-window.addEventListener('pointercancel', () => (drag = null));
-window.addEventListener('resize', render);
+canvas.addEventListener('pointerup', (event) => {
+  if (!event.isPrimary || !drag) return;
+  drag = null;
+  const tile = tileat(event);
+  if (!dragged && tile) clicktile(tile);
+});
+canvas.addEventListener('pointercancel', () => (drag = null));
+window.addEventListener('resize', fit);
 
 el('endturn').addEventListener('click', endturn);
 el('potion').addEventListener('click', usepotion);
 el('tent').addEventListener('click', usetent);
 el('restart').addEventListener('click', startgame);
 startgame();
+fit();

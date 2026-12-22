@@ -2,26 +2,28 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=1280">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>육각 드래곤스위퍼</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <span>남은 턴 <b id="turns"></b></span>
-    <span id="movebox">이동력 <b id="moves"></b></span>
-  </header>
+  <div id="game">
+    <canvas id="map"></canvas>
 
-  <div id="field">
-    <main id="map"></main>
+    <div id="top">
+      <span>남은 턴 <b id="turns"></b></span>
+      <span>이동력 <b id="moves"></b></span>
+    </div>
 
     <div id="hud">
-      <div class="stat">체력<b id="hp"></b></div>
-      <div class="stat">레벨<b id="level"></b></div>
-      <div class="stat">힘<b id="str"></b></div>
-      <div class="stat">민첩<b id="dex"></b></div>
-      <div class="stat">지능<b id="int"></b></div>
-      <div class="stat">경험치<b id="exp"></b></div>
+      <div id="stats">
+        <div class="stat">체력<b id="hp"></b></div>
+        <div class="stat">레벨<b id="level"></b></div>
+        <div class="stat">힘<b id="str"></b></div>
+        <div class="stat">민첩<b id="dex"></b></div>
+        <div class="stat">지능<b id="int"></b></div>
+        <div class="stat">경험치<b id="exp"></b></div>
+      </div>
       <div id="slots">
         <button class="slot" id="potion" title="포션: 체력 3 회복" aria-label="포션">🧪<small></small></button>
         <button class="slot" id="tent" title="텐트: 체력 50% 회복, 남은 턴 +5" aria-label="텐트">⛺<small></small></button>
@@ -32,16 +34,15 @@
 
     <button id="endturn">턴 종료</button>
     <div id="dice" hidden></div>
-  </div>
 
-  <div id="overlay" hidden>
-    <div id="popup">
-      <h2>💀 사망 (게임 오버)</h2>
-      <p id="result"></p>
-      <button id="restart">다시 시작</button>
+    <div id="overlay" hidden>
+      <div id="popup">
+        <h2>💀 사망 (게임 오버)</h2>
+        <p id="result"></p>
+        <button id="restart">다시 시작</button>
+      </div>
     </div>
   </div>
-
   <script src="game.js"></script>
 </body>
 </html>
