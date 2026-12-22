@@ -2,27 +2,37 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=1280">
   <title>육각 드래곤스위퍼</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div id="stats">
-      <span>HP <b id="hp"></b></span>
-      <span>레벨 <b id="level"></b></span>
-      <span>경험치 <b id="exp"></b></span>
-      <span>남은 턴 <b id="turns"></b></span>
-      <span>이동력 <b id="moves"></b></span>
-    </div>
-    <div id="buttons">
-      <button id="roll">🎲 주사위 굴리기 (턴 종료)</button>
-      <button id="tent"></button>
-    </div>
+    <span>남은 턴 <b id="turns"></b></span>
+    <span id="movebox">이동력 <b id="moves"></b></span>
   </header>
 
-  <main id="map"></main>
-  <div id="log" aria-live="polite"></div>
+  <div id="field">
+    <main id="map"></main>
+
+    <div id="hud">
+      <div class="stat">체력<b id="hp"></b></div>
+      <div class="stat">레벨<b id="level"></b></div>
+      <div class="stat">힘<b id="str"></b></div>
+      <div class="stat">민첩<b id="dex"></b></div>
+      <div class="stat">지능<b id="int"></b></div>
+      <div class="stat">경험치<b id="exp"></b></div>
+      <div id="slots">
+        <button class="slot" id="potion" title="포션: 체력 3 회복" aria-label="포션">🧪<small></small></button>
+        <button class="slot" id="tent" title="텐트: 체력 50% 회복, 남은 턴 +5" aria-label="텐트">⛺<small></small></button>
+        <button class="slot" disabled aria-label="빈 칸"></button>
+        <button class="slot" disabled aria-label="빈 칸"></button>
+      </div>
+    </div>
+
+    <button id="endturn">턴 종료</button>
+    <div id="dice" hidden></div>
+  </div>
 
   <div id="overlay" hidden>
     <div id="popup">

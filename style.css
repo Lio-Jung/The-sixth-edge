@@ -12,9 +12,8 @@ body {
   color: #e8edf2;
   font-family: system-ui, sans-serif;
 }
-header { padding: 10px; background: #233241; text-align: center; }
-#stats, #buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; }
-#buttons { margin-top: 8px; }
+header { display: flex; justify-content: center; gap: 32px; padding: 10px; background: #233241; font-size: 18px; }
+#movebox b { display: inline-block; min-width: 1.5em; font-size: 22px; color: #ffe27a; }
 button {
   padding: 8px 14px;
   border: 0;
@@ -25,6 +24,8 @@ button {
   cursor: pointer;
 }
 button:disabled { opacity: .4; cursor: default; }
+[hidden] { display: none !important; }
+#field { flex: 1; min-height: 0; position: relative; display: flex; }
 
 #map { flex: 1; min-height: 0; position: relative; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
 #map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -44,9 +45,21 @@ button:disabled { opacity: .4; cursor: default; }
 .open { cursor: pointer; }
 .player polygon { stroke: #5cf08a; stroke-width: 5; }
 
-#log { height: 120px; overflow-y: auto; padding: 8px 12px; background: #0f171f; font-size: 14px; line-height: 1.6; }
 
 #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .7); }
 #overlay[hidden] { display: none; }
 #popup { padding: 24px; border-radius: 10px; background: #233241; text-align: center; }
 #popup p { margin: 12px 0 16px; }
+
+#hud { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; padding: 8px 16px; border: 2px solid #5d7896; border-radius: 10px; background: #233241; white-space: nowrap; }
+.stat { display: flex; flex-direction: column; align-items: center; min-width: 46px; font-size: 13px; color: #9fb0c2; }
+.stat b { font-size: 18px; color: #e8edf2; }
+#slots { display: grid; grid-template-columns: repeat(2, 42px); grid-auto-rows: 42px; gap: 4px; }
+.slot { position: relative; padding: 0; border: 1px solid #5d7896; background: #0f171f; font-size: 22px; }
+.slot small { position: absolute; right: 3px; bottom: 1px; font-size: 11px; color: #fff; }
+
+#endturn { position: absolute; right: 16px; bottom: 16px; padding: 16px 28px; font-size: 20px; }
+
+#dice { position: absolute; left: calc(50% - 48px); top: calc(50% - 48px); width: 96px; height: 96px; padding: 12px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; border-radius: 18px; background: #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); pointer-events: none; }
+#dice i { width: 16px; height: 16px; border-radius: 50%; background: #17212b; }
+#dice.glow { box-shadow: 0 0 20px 8px #ffe27a, 0 0 60px 24px rgba(255, 226, 122, .6); background: #fff6c9; }

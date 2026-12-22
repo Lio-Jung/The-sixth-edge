@@ -40,56 +40,45 @@ function opentile(tile) {
 }
 
 function startgame() {
-  state = { hp: 10, maxhp: 10, level: 1, exp: 0, turns: 10, moves: 0, tents: 2, over: false, tiles: new Map() };
+  state = { hp: 10, maxhp: 10, level: 1, exp: 0, turns: 10, moves: 0, str: 1, dex: 1, int: 1, potions: 1, tents: 1, rolling: false, over: false, tiles: new Map() };
   // 중앙과 주변 6칸은 적 없이 열린 상태로 시작
   addtile(0, 0, 'empty');
   directions.forEach(([q, r]) => addtile(q, r, 'empty'));
   directions.forEach(([q, r]) => opentile(state.tiles.get(key(q, r))));
   opentile(state.tiles.get(key(0, 0)));
-  el('log').textContent = '';
   el('overlay').hidden = true;
-  log('탐험 시작! 주사위를 굴려 이동력을 얻으세요.');
   render();
-}
-
-function log(message) {
-  const line = document.createElement('div');
-  line.textContent = message;
-  el('log').prepend(line);
 }
 
 const needexp = () => 5 + state.level * 5;
 
 function gainexp(amount) {
   state.exp += amount;
-  log(`✨ 경험치 +${amount}`);
   while (state.exp >= needexp()) {
     state.exp -= needexp();
     state.level++;
     state.maxhp += 3;
     state.hp = state.maxhp;
-    log(`⬆️ 레벨 ${state.level}! 최대 HP +3, HP 완전 회복`);
   }
 }
 
 function die(reason) {
   state.hp = 0;
   state.over = true;
-  log('💀 ' + reason);
   el('result').textContent = `${reason} (도달 레벨 ${state.level})`;
   el('overlay').hidden = false;
 }
 
 function clicktile(tile) {
-  if (state.over) return;
+  if (state.over || state.rolling) return;
   if (tile.open) {
     state.pos = tile;
     state.camera = center(tile);
     render();
     return;
   }
-  if (!neighbors(tile).some((n) => n.open)) return log('열린 타일과 인접한 칸만 열 수 있습니다.');
-  if (state.moves < 1) return log('이동력이 없습니다. 주사위를 굴리세요.');
+  if (!neighbors(tile).some((n) => n.open)) return;
+  if (state.moves < 1) return;
 
   state.moves--;
   opentile(tile);
@@ -100,42 +89,86 @@ function clicktile(tile) {
       return render();
     }
     state.hp -= tile.attack;
-    log(`⚔️ 공격력 ${tile.attack} 몬스터 처치! HP -${tile.attack}`);
     gainexp(tile.attack);
   } else if (tile.type === 'chest') {
-    log('📦 보물상자 발견!');
     gainexp(rand(3, 6));
   } else if (tile.type === 'spring') {
     const heal = Math.min(5, state.maxhp - state.hp);
     state.hp += heal;
-    log(`⛲ 회복 샘물! HP +${heal}`);
-  } else {
-    log('빈 땅을 탐험했습니다.');
   }
 
   if (state.turns === 0) {
     state.hp--;
-    log('🥵 탈진 상태: HP -1');
     if (state.hp <= 0) die('탈진해서 쓰러졌습니다.');
   }
   render();
 }
 
-function rolldice() {
-  if (state.over) return;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// 주사위 눈 위치 (3x3 격자 번호)
+const pips = { 1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9] };
+
+function showface(value) {
+  el('dice').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    .map((cell) => (pips[value].includes(cell) ? '<i></i>' : '<span></span>'))
+    .join('');
+}
+
+async function endturn() {
+  if (state.over || state.rolling || state.moves > 0) return;
+  state.rolling = true;
   state.turns = Math.max(0, state.turns - 1);
-  state.moves = rand(1, 4);
-  log(`🎲 이동력 ${state.moves} 획득 (남은 턴 ${state.turns})`);
-  if (state.turns === 0) log('⚠️ 탈진 상태! 타일을 열 때마다 HP가 1 깎입니다.');
+  const result = rand(1, 4);
+  render();
+
+  const dice = el('dice');
+  dice.hidden = false;
+  const spin = dice.animate(
+    [{ transform: 'rotate(0deg) scale(.7)' }, { transform: 'rotate(720deg) scale(1)' }],
+    { duration: 900, easing: 'ease-out' }
+  );
+  for (let i = 0; i < 10; i++) {
+    showface(rand(1, 4));
+    await wait(90);
+  }
+  await spin.finished;
+  showface(result);
+  dice.classList.add('glow');
+  await wait(600);
+
+  // 빛나는 주사위가 이동력 숫자로 날아감
+  const from = dice.getBoundingClientRect();
+  const to = el('moves').getBoundingClientRect();
+  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  const fly = dice.animate(
+    [{ transform: 'none', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(.15)`, opacity: 0.8 }],
+    { duration: 600, easing: 'ease-in', fill: 'forwards' }
+  );
+  await fly.finished;
+  dice.hidden = true;
+  dice.classList.remove('glow');
+  fly.cancel();
+
+  state.moves += result;
+  state.rolling = false;
+  render();
+  el('moves').animate([{ transform: 'scale(2)' }, { transform: 'scale(1)' }], { duration: 350 });
+}
+
+function usepotion() {
+  if (state.over || state.rolling || state.potions < 1 || state.hp >= state.maxhp) return;
+  state.potions--;
+  state.hp = Math.min(state.maxhp, state.hp + 3);
   render();
 }
 
 function usetent() {
-  if (state.over || state.tents < 1) return;
+  if (state.over || state.rolling || state.tents < 1) return;
   state.tents--;
   state.hp = Math.min(state.maxhp, state.hp + Math.ceil(state.maxhp / 2));
   state.turns += 5;
-  log('⛺ 휴식: HP 50% 회복, 남은 턴 +5');
   render();
 }
 
@@ -157,8 +190,14 @@ function render() {
   el('exp').textContent = `${state.exp} / ${needexp()}`;
   el('turns').textContent = state.turns === 0 ? '0 (탈진)' : state.turns;
   el('moves').textContent = state.moves;
-  el('tent').textContent = `⛺ 텐트 치기 (${state.tents}/2)`;
-  el('tent').disabled = state.tents === 0;
+  el('str').textContent = state.str;
+  el('dex').textContent = state.dex;
+  el('int').textContent = state.int;
+  [['potion', state.potions], ['tent', state.tents]].forEach(([id, count]) => {
+    el(id).querySelector('small').textContent = count;
+    el(id).disabled = count === 0;
+  });
+  el('endturn').hidden = state.moves > 0 || state.rolling || state.over;
 
   const map = el('map');
   const width = map.clientWidth;
@@ -232,7 +271,8 @@ window.addEventListener('pointerup', () => (drag = null));
 window.addEventListener('pointercancel', () => (drag = null));
 window.addEventListener('resize', render);
 
-el('roll').addEventListener('click', rolldice);
+el('endturn').addEventListener('click', endturn);
+el('potion').addEventListener('click', usepotion);
 el('tent').addEventListener('click', usetent);
 el('restart').addEventListener('click', startgame);
 startgame();
