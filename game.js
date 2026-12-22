@@ -95,6 +95,7 @@ function startgame() {
   state.pos = state.tiles.get(key(0, 0));
   state.camera = center(state.pos);
   [...state.tiles.values()].filter((t) => t.open).forEach(spread);
+  resethero(state.camera.x, state.camera.y);
   el('overlay').hidden = true;
   render();
 }
@@ -115,48 +116,64 @@ function die(reason) {
   state.hp = 0;
   state.over = true;
   el('result').textContent = `${reason} (도달 레벨 ${state.level})`;
-  el('overlay').hidden = false;
 }
 
-function clicktile(tile) {
-  if (state.over || state.rolling) return;
+async function clicktile(tile) {
+  if (state.over || state.rolling || state.busy) return;
+  const level = state.level;
+  let reason = '';
+
   if (tile.open) {
-    state.pos = tile;
-    state.camera = center(tile);
     // 처치한 몬스터(노란 타일)를 다시 누르면 경험치를 얻고 빈 타일이 됨
     if (tile.type === 'monster') {
       gainexp(tile.attack);
       tile.type = 'empty';
       tile.attack = 0;
       spread(tile);
+    } else if (tile === state.pos) {
+      return;
     }
-    render();
-    return;
-  }
-  if (!neighbors(tile).some((n) => n.open)) return;
-  if (state.moves < 1) return;
-
-  state.moves--;
-  opentile(tile);
-  state.pos = tile;
-  state.camera = center(tile);
-
-  if (tile.type === 'monster') {
-    if (state.hp <= tile.attack) {
-      die(`공격력 ${tile.attack} 몬스터에게 쓰러졌습니다.`);
-      return render();
-    }
-    state.hp -= tile.attack;
   } else {
-    reward(tile);
-    spread(tile);
+    if (!neighbors(tile).some((n) => n.open) || state.moves < 1) return;
+    state.moves--;
+    opentile(tile);
+
+    if (tile.type === 'monster') {
+      if (state.hp <= tile.attack) reason = `공격력 ${tile.attack} 몬스터에게 쓰러졌습니다.`;
+      else state.hp -= tile.attack;
+    } else {
+      reward(tile);
+      spread(tile);
+    }
+    if (!reason && state.turns === 0) {
+      state.hp--;
+      if (state.hp <= 0) reason = '탈진해서 쓰러졌습니다.';
+    }
   }
 
-  if (state.turns === 0) {
-    state.hp--;
-    if (state.hp <= 0) die('탈진해서 쓰러졌습니다.');
+  // 타일을 먼저 보여준 뒤 점프 (화면은 움직이지 않음)
+  state.busy = true;
+  state.pos = tile;
+  drawmap();
+  await wait(120);
+  const { x, y } = center(tile);
+  await jumphero(x, y);
+
+  if (reason) {
+    die(reason);
+    render();
+    await playhero('death', 1100);
+    el('overlay').hidden = false;
+  } else {
+    render();
+    if (state.level > level) {
+      await playhero('levelup', 800);
+      hero.back = false;
+      hero.flip = false;
+    }
+    hero.mode = 'idle';
   }
-  render();
+  state.busy = false;
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -171,7 +188,7 @@ function showface(value) {
 }
 
 async function endturn() {
-  if (state.over || state.rolling || state.moves > 0) return;
+  if (state.over || state.rolling || state.busy || state.moves > 0) return;
   state.rolling = true;
   state.turns = Math.max(0, state.turns - 1);
   const result = rand(1, 4);
@@ -213,14 +230,14 @@ async function endturn() {
 }
 
 function usepotion() {
-  if (state.over || state.rolling || state.potions < 1 || state.hp >= state.maxhp) return;
+  if (state.over || state.rolling || state.busy || state.potions < 1 || state.hp >= state.maxhp) return;
   state.potions--;
   state.hp = Math.min(state.maxhp, state.hp + 3);
   render();
 }
 
 function usetent() {
-  if (state.over || state.rolling || state.tents < 1) return;
+  if (state.over || state.rolling || state.busy || state.tents < 1) return;
   state.tents--;
   state.hp = Math.min(state.maxhp, state.hp + Math.ceil(state.maxhp / 2));
   state.turns += 5;
@@ -277,6 +294,7 @@ function drawmap() {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   hits = [];
+  let currentlabel = null;
 
   const offsetx = Math.round(screenwidth / 2 - state.camera.x);
   const offsety = Math.round(screenheight / 2 - state.camera.y);
@@ -309,18 +327,28 @@ function drawmap() {
       ctx.stroke();
     }
 
-    if (tile.open) {
+    const label = () => {
       const danger = dangerof(tile);
       const icon = { monster: '💀', chest: '📦', spring: '⛲' }[tile.type];
       ctx.font = '700 19px system-ui, sans-serif';
       ctx.strokeStyle = '#111820';
       ctx.fillStyle = '#fff';
       ctx.lineWidth = 4;
+      if (tile === state.pos) {
+        const text = [icon, danger || ''].join(' ').trim();
+        if (text) write(ctx, text, x, y + 15);
+        return;
+      }
       if (icon) write(ctx, icon, x, danger ? y - 8 : y);
       if (danger) write(ctx, danger, x, icon ? y + 11 : y);
-    }
+    };
+    if (tile === state.pos) currentlabel = label;
+    else if (tile.open) label();
     hits.push({ tile, points: corners.map(([cx, cy]) => ({ x: x + cx, y: y + cy })) });
   });
+
+  drawhero(ctx, offsetx, offsety);
+  if (currentlabel) currentlabel();
 }
 
 // 화면 좌표에 있는 타일 찾기
@@ -393,3 +421,9 @@ el('tent').addEventListener('click', usetent);
 el('restart').addEventListener('click', startgame);
 startgame();
 fit();
+
+// 캐릭터 애니메이션
+(function animate() {
+  drawmap();
+  requestAnimationFrame(animate);
+})();
