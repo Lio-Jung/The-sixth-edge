@@ -1,6 +1,6 @@
 const size = 44;
 const depth = 10; // 타일 옆면 두께
-const tilt = 0.25; // 비스듬히 내려다보는 세로 비율
+const tilt = 0.4; // 비스듬히 내려다보는 세로 비율
 const lens = 0.3; // 볼록렌즈 왜곡 강도
 const screenwidth = 1280;
 const screenheight = 720;
