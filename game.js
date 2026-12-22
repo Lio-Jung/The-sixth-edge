@@ -1,34 +1,50 @@
-const size = 34;
+const size = 40;
+const tilt = Math.sin((70 * Math.PI) / 180); // 70도 위에서 내려다본 각도
+const lens = 0.25; // 볼록렌즈 왜곡 강도
 const directions = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 const el = (id) => document.getElementById(id);
 let state;
+let drag = null;
+let dragged = false;
 
 const rand = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const key = (q, r) => q + ',' + r;
 const neighbors = (tile) =>
   directions.map(([dq, dr]) => state.tiles.get(key(tile.q + dq, tile.r + dr))).filter(Boolean);
 
+function monsterattack(q, r) {
+  const distance = (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
+  const base = 1 + Math.floor(Math.max(0, distance - 2) / 2.5);
+  const roll = Math.random();
+  const spread = roll < 0.65 ? 0 : roll < 0.9 ? 1 : -1;
+  return Math.min(5, Math.max(1, base + spread));
+}
+
 function addtile(q, r, type) {
   if (state.tiles.has(key(q, r))) return;
   const tile = { q, r, type, open: false, attack: 0 };
   if (!type) {
     const roll = Math.random();
-    tile.type = roll < 0.35 ? 'monster' : roll < 0.43 ? 'chest' : roll < 0.50 ? 'spring' : 'empty';
+    const monster = 2 / 7;
+    tile.type = roll < monster ? 'monster' : roll < monster + 0.08 ? 'chest' : roll < monster + 0.15 ? 'spring' : 'empty';
   }
-  // 약한 몬스터가 더 자주 나오도록 가중치
-  if (tile.type === 'monster') tile.attack = 1 + Math.floor(Math.pow(Math.random(), 1.5) * 5);
+  if (tile.type === 'monster') tile.attack = monsterattack(q, r);
   state.tiles.set(key(q, r), tile);
 }
 
 function opentile(tile) {
   tile.open = true;
   state.pos = tile;
+  state.camera = center(tile);
   directions.forEach(([dq, dr]) => addtile(tile.q + dq, tile.r + dr));
 }
 
 function startgame() {
   state = { hp: 10, maxhp: 10, level: 1, exp: 0, turns: 10, moves: 0, tents: 2, over: false, tiles: new Map() };
+  // 중앙과 주변 6칸은 적 없이 열린 상태로 시작
   addtile(0, 0, 'empty');
+  directions.forEach(([q, r]) => addtile(q, r, 'empty'));
+  directions.forEach(([q, r]) => opentile(state.tiles.get(key(q, r))));
   opentile(state.tiles.get(key(0, 0)));
   el('log').textContent = '';
   el('overlay').hidden = true;
@@ -68,6 +84,7 @@ function clicktile(tile) {
   if (state.over) return;
   if (tile.open) {
     state.pos = tile;
+    state.camera = center(tile);
     render();
     return;
   }
@@ -143,18 +160,23 @@ function render() {
   el('tent').textContent = `⛺ 텐트 치기 (${state.tents}/2)`;
   el('tent').disabled = state.tents === 0;
 
-  const tiles = [...state.tiles.values()];
-  const points = tiles.map(center);
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const left = Math.min(...xs) - size;
-  const top = Math.min(...ys) - size;
-  const width = Math.max(...xs) + size - left;
-  const height = Math.max(...ys) + size - top;
-
   const map = el('map');
+  const width = map.clientWidth;
+  const height = map.clientHeight;
+  const radius = Math.hypot(width, height) / 2;
   map.textContent = '';
-  const svg = svgnode('svg', { width, height, viewBox: `${left} ${top} ${width} ${height}` }, map);
+  const svg = svgnode('svg', { viewBox: `${-width / 2} ${-height / 2} ${width} ${height}` }, map);
+
+  // 월드 좌표 -> 화면 좌표 (기울기 + 화면 중앙 기준 볼록렌즈)
+  const project = (x, y) => {
+    const dx = x - state.camera.x;
+    const dy = (y - state.camera.y) * tilt;
+    const scale = 1 / Math.sqrt(1 + lens * ((dx * dx + dy * dy) / (radius * radius)));
+    return { x: dx * scale, y: dy * scale, scale };
+  };
+
+  // 플레이어 타일을 마지막에 그려 테두리가 가려지지 않게 함
+  const tiles = [...state.tiles.values()].sort((a, b) => (a === state.pos) - (b === state.pos));
 
   tiles.forEach((tile) => {
     const { x, y } = center(tile);
@@ -166,16 +188,18 @@ function render() {
     const group = svgnode('g', { class: 'tile ' + style }, svg);
     const corners = [0, 1, 2, 3, 4, 5].map((i) => {
       const angle = (Math.PI / 180) * (60 * i - 30);
-      return `${x + size * Math.cos(angle)},${y + size * Math.sin(angle)}`;
+      const point = project(x + size * Math.cos(angle), y + size * Math.sin(angle));
+      return `${point.x},${point.y}`;
     });
     svgnode('polygon', { points: corners.join(' ') }, group);
     const write = (content, dy) => {
-      svgnode('text', { x, y: y + dy }, group).textContent = content;
+      const point = project(x, y + dy);
+      svgnode('text', { x: point.x, y: point.y, style: `font-size:${20 * point.scale}px` }, group).textContent = content;
     };
 
     if (!tile.open) {
       write('?', 0);
-    } else {
+    } else if (tile.q !== 0 || tile.r !== 0) {
       // 아직 열리지 않은 인접 몬스터의 공격력 합
       const danger = neighbors(tile)
         .filter((n) => !n.open && n.type === 'monster')
@@ -184,14 +208,29 @@ function render() {
       if (icon) write(icon, -10);
       write(danger, icon ? 13 : 0);
     }
-    group.addEventListener('click', () => clicktile(tile));
+    group.addEventListener('click', () => {
+      if (!dragged) clicktile(tile);
+    });
   });
-
-  // 플레이어가 화면 중앙에 오도록 스크롤
-  const player = center(state.pos);
-  map.scrollLeft = player.x - left - map.clientWidth / 2;
-  map.scrollTop = player.y - top - map.clientHeight / 2;
 }
+
+// 마우스 드래그로 지도 이동
+el('map').addEventListener('pointerdown', (event) => {
+  drag = { x: event.clientX, y: event.clientY, camera: { ...state.camera } };
+  dragged = false;
+});
+window.addEventListener('pointermove', (event) => {
+  if (!drag) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!dragged && Math.hypot(dx, dy) < 6) return;
+  dragged = true;
+  state.camera = { x: drag.camera.x - dx, y: drag.camera.y - dy / tilt };
+  render();
+});
+window.addEventListener('pointerup', () => (drag = null));
+window.addEventListener('pointercancel', () => (drag = null));
+window.addEventListener('resize', render);
 
 el('roll').addEventListener('click', rolldice);
 el('tent').addEventListener('click', usetent);

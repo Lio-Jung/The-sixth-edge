@@ -1,7 +1,11 @@
 * { box-sizing: border-box; margin: 0; }
+html { height: 100%; display: flex; background: #0a0f14; }
 body {
-  height: 100vh;
-  height: 100dvh;
+  /* PC용 16:9 가로 화면 */
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  margin: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: #17212b;
@@ -22,8 +26,8 @@ button {
 }
 button:disabled { opacity: .4; cursor: default; }
 
-#map { flex: 1; min-height: 0; display: flex; overflow: auto; }
-#map svg { margin: auto; flex-shrink: 0; }
+#map { flex: 1; min-height: 0; position: relative; overflow: hidden; cursor: grab; user-select: none; touch-action: none; }
+#map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .tile polygon { stroke: #17212b; stroke-width: 3; }
 .tile text { text-anchor: middle; dominant-baseline: central; fill: #17212b; font-weight: 700; font-size: 18px; pointer-events: none; }
