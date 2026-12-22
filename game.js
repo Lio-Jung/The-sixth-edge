@@ -1,7 +1,3 @@
-const size = 44;
-const depth = 10; // 타일 옆면 두께
-const tilt = 0.55; // 비스듬히 내려다보는 세로 비율
-const lens = 0.3; // 볼록렌즈 왜곡 강도
 const screenwidth = 1280;
 const screenheight = 720;
 const directions = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -15,20 +11,36 @@ let scale = 1;
 
 const rand = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const key = (q, r) => q + ',' + r;
+const distanceof = (q, r) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
 const neighbors = (tile) =>
   directions.map(([dq, dr]) => state.tiles.get(key(tile.q + dq, tile.r + dr))).filter(Boolean);
 
 function monsterattack(q, r) {
-  const distance = (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
+  const distance = distanceof(q, r);
   const base = 1 + Math.floor(Math.max(0, distance - 2) / 2.5);
   const roll = Math.random();
   const spread = roll < 0.65 ? 0 : roll < 0.9 ? 1 : -1;
   return Math.min(5, Math.max(1, base + spread));
 }
 
+// 바이옴: 0 초원, 1 물, 2 도시. 대부분 주변 타일을 따라가 덩어리를 이룸
+function pickbiome(q, r) {
+  const near = neighbors({ q, r });
+  let biome;
+  if (near.length && Math.random() < 0.88) {
+    biome = near[rand(0, near.length - 1)].biome;
+  } else {
+    const roll = Math.random();
+    biome = roll < 0.45 ? 0 : roll < 0.75 ? 1 : 2;
+  }
+  return biome === 1 && distanceof(q, r) <= 2 ? 0 : biome;
+}
+
 function addtile(q, r, type) {
   if (state.tiles.has(key(q, r))) return;
   const tile = { q, r, type, open: false, attack: 0 };
+  tile.biome = pickbiome(q, r);
+  tile.sprite = tile.biome * 3 + rand(0, 2);
   if (!type) {
     const roll = Math.random();
     const monster = 2 / 7;
@@ -38,11 +50,39 @@ function addtile(q, r, type) {
   state.tiles.set(key(q, r), tile);
 }
 
+// 아직 열지 않은 이웃 몬스터의 공격력 합
+const dangerof = (tile) =>
+  neighbors(tile)
+    .filter((n) => !n.open && n.type === 'monster')
+    .reduce((sum, n) => sum + n.attack, 0);
+
 function opentile(tile) {
   tile.open = true;
-  state.pos = tile;
-  state.camera = center(tile);
   directions.forEach(([dq, dr]) => addtile(tile.q + dq, tile.r + dr));
+}
+
+function reward(tile) {
+  if (tile.type === 'chest') {
+    gainexp(rand(3, 6));
+  } else if (tile.type === 'spring') {
+    state.hp = Math.min(state.maxhp, state.hp + 5);
+  }
+}
+
+// 지뢰찾기식 연쇄 열기: 주변에 몬스터가 없는 타일은 이웃까지 엶
+function spread(start) {
+  const queue = [start];
+  while (queue.length) {
+    const tile = queue.shift();
+    if (tile.type === 'monster' || dangerof(tile) > 0) continue;
+    neighbors(tile)
+      .filter((n) => !n.open)
+      .forEach((n) => {
+        opentile(n);
+        reward(n);
+        queue.push(n);
+      });
+  }
 }
 
 function startgame() {
@@ -52,6 +92,9 @@ function startgame() {
   directions.forEach(([q, r]) => addtile(q, r, 'empty'));
   directions.forEach(([q, r]) => opentile(state.tiles.get(key(q, r))));
   opentile(state.tiles.get(key(0, 0)));
+  state.pos = state.tiles.get(key(0, 0));
+  state.camera = center(state.pos);
+  [...state.tiles.values()].filter((t) => t.open).forEach(spread);
   el('overlay').hidden = true;
   render();
 }
@@ -80,6 +123,13 @@ function clicktile(tile) {
   if (tile.open) {
     state.pos = tile;
     state.camera = center(tile);
+    // 처치한 몬스터(노란 타일)를 다시 누르면 경험치를 얻고 빈 타일이 됨
+    if (tile.type === 'monster') {
+      gainexp(tile.attack);
+      tile.type = 'empty';
+      tile.attack = 0;
+      spread(tile);
+    }
     render();
     return;
   }
@@ -88,6 +138,8 @@ function clicktile(tile) {
 
   state.moves--;
   opentile(tile);
+  state.pos = tile;
+  state.camera = center(tile);
 
   if (tile.type === 'monster') {
     if (state.hp <= tile.attack) {
@@ -95,12 +147,9 @@ function clicktile(tile) {
       return render();
     }
     state.hp -= tile.attack;
-    gainexp(tile.attack);
-  } else if (tile.type === 'chest') {
-    gainexp(rand(3, 6));
-  } else if (tile.type === 'spring') {
-    const heal = Math.min(5, state.maxhp - state.hp);
-    state.hp += heal;
+  } else {
+    reward(tile);
+    spread(tile);
   }
 
   if (state.turns === 0) {
@@ -178,9 +227,10 @@ function usetent() {
   render();
 }
 
+// 가로 64px, 세로 33px 간격
 const center = (tile) => ({
-  x: size * Math.sqrt(3) * (tile.q + tile.r / 2),
-  y: size * 1.5 * tile.r,
+  x: tilew * (tile.q + tile.r / 2),
+  y: 33 * tile.r,
 });
 
 function render() {
@@ -201,84 +251,75 @@ function render() {
   drawmap();
 }
 
-// 월드 좌표 -> 화면 좌표 (기울기 + 화면 중앙 기준 볼록렌즈)
-function project(x, y) {
-  const dx = x - state.camera.x;
-  const dy = (y - state.camera.y) * tilt;
-  const radius = Math.hypot(screenwidth, screenheight) / 2;
-  const factor = 1 / Math.sqrt(1 + lens * ((dx * dx + dy * dy) / (radius * radius)));
-  return { x: screenwidth / 2 + dx * factor, y: screenheight / 2 + dy * factor, factor };
-}
+// 육각형 윗면 꼭짓점 (중심 기준)
+const corners = [[0, -22], [32, -11], [32, 11], [0, 22], [-32, 11], [-32, -11]];
 
-function fillshape(ctx, points, color) {
+function hexpath(ctx, x, y, shrink) {
   ctx.beginPath();
-  points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  corners.forEach(([cx, cy]) => ctx.lineTo(x + cx * shrink, y + cy * shrink));
   ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
 }
 
-// [윗면, 옆면] 색상
-const colors = {
-  hidden: ['#435366', '#26323f'],
-  reachable: ['#5d7896', '#354658'],
-  hover: ['#7696b8', '#354658'],
-  empty: ['#e6dcc3', '#9d937a'],
-  monster: ['#e07a70', '#94453e'],
-  chest: ['#f2c14e', '#a37c22'],
-  spring: ['#74cbe0', '#3d8294'],
-};
+// 짙은 외곽선을 두른 글자
+function write(ctx, content, x, y) {
+  ctx.shadowColor = '#111820';
+  ctx.shadowBlur = 4;
+  ctx.strokeText(content, x, y);
+  ctx.fillText(content, x, y);
+  ctx.shadowBlur = 0;
+}
 
 function drawmap() {
   const ctx = el('map').getContext('2d');
+  ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, screenwidth, screenheight);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
   hits = [];
 
-  // 뒤(위쪽)에서 앞(아래쪽) 순서로 그림
-  const tiles = [...state.tiles.values()].sort((a, b) => a.r - b.r);
+  const offsetx = Math.round(screenwidth / 2 - state.camera.x);
+  const offsety = Math.round(screenheight / 2 - state.camera.y);
+
+  // 위쪽 줄부터 아래쪽 줄 순서로 그림
+  const tiles = [...state.tiles.values()].sort((a, b) => a.r - b.r || a.q - b.q);
   tiles.forEach((tile) => {
-    const { x, y } = center(tile);
-    const middle = project(x, y);
-    if (middle.x < -size || middle.x > screenwidth + size || middle.y < -size || middle.y > screenheight + size) return;
+    const x = center(tile).x + offsetx;
+    const y = center(tile).y + offsety;
+    if (x < -tilew || x > screenwidth + tilew || y < -tileh || y > screenheight + tileh) return;
 
-    const top = [0, 1, 2, 3, 4, 5].map((i) => {
-      const angle = (Math.PI / 180) * (60 * i - 30);
-      return project(x + size * 0.92 * Math.cos(angle), y + size * 0.92 * Math.sin(angle));
-    });
-    const lower = top.map((p) => ({ x: p.x, y: p.y + depth * p.factor }));
-    const reachable = !tile.open && neighbors(tile).some((n) => n.open);
-    let kind = tile.open ? tile.type : reachable ? 'reachable' : 'hidden';
-    if (reachable && tile === hover) kind = 'hover';
-    const [face, side] = colors[kind];
+    if (tilesheet.naturalWidth) ctx.drawImage(tilesheet, tile.sprite * tilew, 0, tilew, tileh, x - 32, y - 22, tilew, tileh);
 
-    // 아래쪽 옆면 3개 (꼭짓점 0-1-2-3)
-    for (let i = 0; i < 3; i++) fillshape(ctx, [top[i], top[i + 1], lower[i + 1], lower[i]], side);
-    fillshape(ctx, top, face);
+    if (!tile.open) {
+      const reachable = neighbors(tile).some((n) => n.open);
+      const alpha = !reachable ? 0.75 : tile === hover ? 0.25 : 0.55;
+      hexpath(ctx, x, y, 0.92);
+      ctx.fillStyle = `rgba(245, 248, 252, ${alpha})`;
+      ctx.fill();
+    } else if (tile.type === 'monster') {
+      hexpath(ctx, x, y, 0.92);
+      ctx.fillStyle = 'rgba(255, 210, 30, .88)';
+      ctx.fill();
+    }
+
     if (tile === state.pos) {
-      ctx.strokeStyle = '#2ee66b';
-      ctx.lineWidth = 5 * middle.factor;
+      hexpath(ctx, x, y, 0.88);
+      ctx.strokeStyle = '#e8336d';
+      ctx.lineWidth = 3;
       ctx.stroke();
     }
 
-    const write = (content, dy) => {
-      const p = project(x, y + dy);
-      ctx.font = `700 ${23 * p.factor}px system-ui, sans-serif`;
-      ctx.fillStyle = !tile.open ? (reachable ? '#fff' : '#9fb0c2') : '#17212b';
-      ctx.fillText(content, p.x, p.y);
-    };
-    if (!tile.open) {
-      write('?', 0);
-    } else if (tile.q !== 0 || tile.r !== 0) {
-      const danger = neighbors(tile)
-        .filter((n) => !n.open && n.type === 'monster')
-        .reduce((sum, n) => sum + n.attack, 0);
+    if (tile.open) {
+      const danger = dangerof(tile);
       const icon = { monster: '💀', chest: '📦', spring: '⛲' }[tile.type];
-      if (icon) write(icon, -12);
-      write(danger, icon ? 17 : 0);
+      ctx.font = '700 19px system-ui, sans-serif';
+      ctx.strokeStyle = '#111820';
+      ctx.fillStyle = '#fff';
+      ctx.lineWidth = 4;
+      if (icon) write(ctx, icon, x, danger ? y - 8 : y);
+      if (danger) write(ctx, danger, x, icon ? y + 11 : y);
     }
-    hits.push({ tile, points: top });
+    hits.push({ tile, points: corners.map(([cx, cy]) => ({ x: x + cx, y: y + cy })) });
   });
 }
 
@@ -333,7 +374,7 @@ canvas.addEventListener('pointermove', (event) => {
   const dy = event.clientY - drag.y;
   if (!dragged && Math.hypot(dx, dy) < 10) return;
   dragged = true;
-  state.camera = { x: drag.camera.x - dx / scale, y: drag.camera.y - dy / scale / tilt };
+  state.camera = { x: drag.camera.x - dx / scale, y: drag.camera.y - dy / scale };
   drawmap();
 });
 canvas.addEventListener('pointerup', (event) => {
@@ -344,6 +385,7 @@ canvas.addEventListener('pointerup', (event) => {
 });
 canvas.addEventListener('pointercancel', () => (drag = null));
 window.addEventListener('resize', fit);
+tilesheet.addEventListener('load', drawmap);
 
 el('endturn').addEventListener('click', endturn);
 el('potion').addEventListener('click', usepotion);
