@@ -58,9 +58,9 @@ const BALANCE = {
   // 3. 확률 가중치
   tiles: [
     { id: 'monster', weight: 200 },
-    { id: 'chest', weight: 56 },
-    { id: 'spring', weight: 49 },
-    { id: 'empty', weight: 395 },
+    { id: 'chest', weight: 0 }, // 비활성화
+    { id: 'spring', weight: 0 }, // 비활성화
+    { id: 'empty', weight: 500 },
     { id: 'village', weight: 10 },
   ],
   randomevents: [ // [미적용] 랜덤 이벤트 등장 빈도

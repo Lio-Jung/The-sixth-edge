@@ -40,6 +40,8 @@ HTML5, CSS3, Vanilla JavaScript(라이브러리 없음). GitHub Pages 배포, PC
 - 경로는 열린 타일 BFS. 미처치 몬스터(tile.alive)와 map.blockedtypes는 우회한다.
 balance.js의 `[미적용]` 항목은 값만 있고 게임에 아직 연결되지 않았다. 연결하면 표시를 지운다.
 
+상자와 샘은 비활성화 상태(balance.js tiles의 weight 0).
+
 ## 공통 판정 함수 (game.js)
 
 - `getDiceConfig(table, statvalue)` → `{ count, sides }`
@@ -69,7 +71,7 @@ assets/
   overlays.png  64x56 x 5   (320x56)
   warrior.png   32x32 x 13  (416x32)
   objects.png   32x32 x 7   (224x32)
-  ui_icons.png  32x32 x 10  (320x32)
+  ui_icons.png  32x32 x 11  (352x32)
   effects.png   32x32 x 3   (96x32)
   dice.png      32x32 x 8   (256x32)
   vignette.png  640x360 한 장 (탈진 화면 효과, 투명 배경)
@@ -83,7 +85,7 @@ assets/
 | overlays.png | 0: 안 연 타일, 1: 마우스 올림, 2: 갈 수 없는 타일, 3: 처치한 몬스터(노랑), 4: 현재 위치 |
 | warrior.png | 0: 대기1, 1: 대기2, 2: 뒤 대기1, 3: 뒤 대기2, 4: 공격 준비, 5: 공격, 6: 뒤 공격 준비, 7: 뒤 공격, 8: 레벨업1, 9: 레벨업2, 10: 사망1, 11: 사망2, 12: 사망3 |
 | objects.png | 0: 몬스터, 1: 상자, 2: 샘, 3: 마을, 4: 도시, 5: 성, 6: 동굴 |
-| ui_icons.png | 0: 체력, 1: 에너지, 2: 골드, 3: 포션, 4: 텐트, 5: 상점, 6: 퀘스트, 7: 여관, 8: 닫기, 9: 사망 |
+| ui_icons.png | 0: 체력, 1: 에너지, 2: 골드, 3: 포션, 4: 텐트, 5: 상점, 6: 퀘스트, 7: 여관, 8: 닫기, 9: 사망, 10: 유료재화(보석, 미사용) |
 | effects.png | 0: 그림자, 1: 앞 검격, 2: 뒤 검격 |
 | dice.png | 0~3: 눈 1~4, 4~7: 빛나는 눈 1~4 |
 
