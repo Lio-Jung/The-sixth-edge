@@ -1,13 +1,23 @@
-// 타일 스프라이트 시트 (tiles.png): 64x56 × 9칸 = 576x56
-// 0~2 초원, 3~5 물, 6~8 도시. 같은 규격의 이미지로 덮어쓰면 바로 적용됨
+// 모든 그래픽은 assets/ 의 가로형 스프라이트 시트에서 불러옴 (프레임 표는 README.md)
 const tilew = 64;
 const tileh = 56;
-const tilesheet = new Image();
-tilesheet.src = 'tiles.png';
+const spritesize = 32;
+const objectindex = { monster: 0, chest: 1, spring: 2, village: 3, city: 4, castle: 5, cave: 6 };
+const placetypes = ['village', 'city', 'castle', 'cave'];
+const overlayindex = { fog: 0, hover: 1, far: 2, defeated: 3, current: 4 };
+const effectindex = { shadow: 0, slashfront: 1, slashback: 2 };
 
-// 장소 시트 (places.png): 32x32 × 4칸 = 128x32
-// 0 마을, 1 도시, 2 성, 3 동굴
-const placesize = 32;
-const placeindex = { village: 0, city: 1, castle: 2, cave: 3 };
-const placesheet = new Image();
-placesheet.src = 'places.png';
+const sheets = {};
+['tiles', 'overlays', 'objects', 'warrior', 'effects'].forEach((name) => {
+  sheets[name] = new Image();
+  sheets[name].src = `assets/${name}.png`;
+});
+
+// 시트의 index번 칸을 (x, y)에 w x h 크기로 그림
+function drawframe(ctx, name, index, x, y, w = spritesize, h = spritesize) {
+  const image = sheets[name];
+  if (!image.naturalWidth) return;
+  const framew = name === 'tiles' || name === 'overlays' ? tilew : spritesize;
+  const frameh = framew === tilew ? tileh : spritesize;
+  ctx.drawImage(image, index * framew, 0, framew, frameh, x, y, w, h);
+}

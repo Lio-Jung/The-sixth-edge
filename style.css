@@ -16,13 +16,14 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0f14; }
   user-select: none;
   -webkit-user-select: none;
 }
-#map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; -webkit-touch-callout: none; }
 
 button { border: 0; border-radius: 8px; background: #f2c14e; color: #17212b; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: .4; cursor: default; }
 
-#top { position: absolute; left: 16px; top: 16px; display: flex; gap: 28px; padding: 12px 22px; border-radius: 12px; background: rgba(35, 50, 65, .85); font-size: 22px; }
-#top b { display: inline-block; min-width: 1.4em; font-size: 30px; color: #ffe27a; }
+#gauge { position: absolute; left: 16px; top: 16px; display: flex; flex-wrap: wrap; row-gap: 4px; max-width: 1248px; min-width: 56px; min-height: 52px; padding: 10px 12px; border-radius: 12px; background: rgba(35, 50, 65, .85); pointer-events: none; }
+#gauge .icon { flex: none; }
+#gauge .gap { margin-left: 21px; }
 
 #hud { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; white-space: nowrap; }
 #stats, #slots { border: 2px solid rgba(93, 120, 150, .8); border-radius: 12px; background: rgba(35, 50, 65, .78); }
@@ -33,13 +34,8 @@ button:disabled { opacity: .4; cursor: default; }
 .slot { position: relative; border: 1px solid #5d7896; background: #0f171f; font-size: 30px; }
 .slot small { position: absolute; right: 4px; bottom: 2px; font-size: 14px; color: #fff; }
 
-#endturn { position: absolute; right: 20px; bottom: 20px; padding: 22px 36px; font-size: 26px; }
-
-#dice { position: absolute; left: 570px; top: 290px; width: 140px; height: 140px; padding: 18px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; border-radius: 26px; background: #fff; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); pointer-events: none; }
-#dice i { width: 26px; height: 26px; border-radius: 50%; background: #17212b; }
-#dice.glow { background: transparent; box-shadow: none; }
-#dice.glow i { background: #fff6c9; box-shadow: 0 0 14px 7px #ffe27a, 0 0 40px 16px rgba(255, 200, 60, .7); }
-
+#dice { position: absolute; left: 0; right: 0; top: 310px; width: max-content; margin: 0 auto; display: flex; gap: 14px; pointer-events: none; }
+#dice i { width: 100px; height: 100px; background: url(assets/dice.png) 0 0 / 800% 100% no-repeat; image-rendering: pixelated; }
 #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .7); }
 #popup { padding: 36px 48px; border-radius: 14px; background: #233241; text-align: center; font-size: 20px; }
 #popup p { margin: 16px 0 24px; }
@@ -59,3 +55,11 @@ button:disabled { opacity: .4; cursor: default; }
 #innask p { margin: 20px 0; }
 #townmsg { margin-top: 16px; min-height: 1.4em; font-size: 24px; color: #ffe27a; }
 #tip { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 14px 24px; border-radius: 10px; background: #fff; color: #17212b; font-size: 26px; white-space: nowrap; pointer-events: none; }
+
+/* assets/ui_icons.png 의 --i 번 칸 */
+.icon { display: inline-block; width: 32px; height: 32px; vertical-align: middle; background: url(assets/ui_icons.png) calc(var(--i) * -32px) 0 no-repeat; image-rendering: pixelated; }
+.stat .icon { margin: -8px 0; }
+
+/* 탈진 비네팅: assets/vignette.png 를 덮어써서 교체 */
+#vignette { position: fixed; inset: 0; z-index: 10; pointer-events: none; background: url(assets/vignette.png) center / 100% 100% no-repeat; opacity: .3; animation: heartbeat 2.5s ease-in-out infinite; }
+@keyframes heartbeat { 0%, 40%, 100% { opacity: .15; } 10%, 26% { opacity: .3; } 18% { opacity: .2; } }

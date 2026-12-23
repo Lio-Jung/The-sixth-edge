@@ -20,40 +20,52 @@ const pointers = new Map();
 const rand = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const key = (q, r) => q + ',' + r;
 const distanceof = (q, r) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
+// 공통 판정 함수 (수치는 balance.js)
+function getDiceConfig(table, statvalue) {
+  const row = [...table].reverse().find((r) => statvalue >= r.min) || table[0];
+  return { count: row.count, sides: row.sides };
+}
+
+function rollMultiDice(count, sides) {
+  const rolls = Array.from({ length: count }, () => rand(1, sides));
+  return { rolls, sides, total: rolls.reduce((sum, value) => sum + value, 0) };
+}
+
+function pickWeighted(items) {
+  const list = items.filter((item) => item.weight > 0);
+  let roll = Math.random() * list.reduce((sum, item) => sum + item.weight, 0);
+  return list.find((item) => (roll -= item.weight) < 0) || list[list.length - 1] || null;
+}
+
 const neighbors = (tile) =>
   directions.map(([dq, dr]) => state.tiles.get(key(tile.q + dq, tile.r + dr))).filter(Boolean);
 
 function monsterattack(q, r) {
   const distance = distanceof(q, r);
-  const base = 1 + Math.floor(Math.max(0, distance - 2) / 2.5);
-  const roll = Math.random();
-  const spread = roll < 0.65 ? 0 : roll < 0.9 ? 1 : -1;
-  return Math.min(5, Math.max(1, base + spread));
+  const rule = BALANCE.monster;
+  const base = rule.baseattack + Math.floor(Math.max(0, distance - rule.safedistance) / rule.distancestep);
+  const { add } = pickWeighted(rule.variation);
+  return Math.min(rule.maxattack, Math.max(rule.minattack, base + add));
 }
 
 // 바이옴: 0 초원, 1 물, 2 도시. 대부분 주변 타일을 따라가 덩어리를 이룸
 function pickbiome(q, r) {
   const near = neighbors({ q, r });
   let biome;
-  if (near.length && Math.random() < 0.88) {
+  if (near.length && Math.random() < BALANCE.map.biomefollow) {
     biome = near[rand(0, near.length - 1)].biome;
   } else {
-    const roll = Math.random();
-    biome = roll < 0.45 ? 0 : roll < 0.75 ? 1 : 2;
+    biome = pickWeighted(BALANCE.map.biomes).index;
   }
-  return biome === 1 && distanceof(q, r) <= 2 ? 0 : biome;
+  return biome === 1 && distanceof(q, r) <= BALANCE.map.saferadius ? 0 : biome;
 }
 
 function addtile(q, r, type) {
   if (state.tiles.has(key(q, r))) return;
-  const tile = { q, r, type, open: false, attack: 0 };
+  const tile = { q, r, type, open: false, attack: 0, alive: false };
   tile.biome = pickbiome(q, r);
   tile.sprite = tile.biome * 3 + rand(0, 2);
-  if (!type) {
-    const roll = Math.random();
-    const monster = 2 / 7;
-    tile.type = roll < monster ? 'monster' : roll < monster + 0.08 ? 'chest' : roll < monster + 0.15 ? 'spring' : 'empty';
-  }
+  if (!type) tile.type = pickWeighted(BALANCE.tiles).id;
   if (tile.type === 'monster') tile.attack = monsterattack(q, r);
   state.tiles.set(key(q, r), tile);
 }
@@ -61,7 +73,7 @@ function addtile(q, r, type) {
 // 아직 열지 않은 이웃 몬스터의 공격력 합
 const dangerof = (tile) =>
   neighbors(tile)
-    .filter((n) => !n.open && n.type === 'monster')
+    .filter((n) => (!n.open || n.alive) && n.type === 'monster')
     .reduce((sum, n) => sum + n.attack, 0);
 
 function opentile(tile) {
@@ -71,9 +83,9 @@ function opentile(tile) {
 
 function reward(tile) {
   if (tile.type === 'chest') {
-    gainexp(rand(3, 6));
+    gainexp(rand(BALANCE.chest.expmin, BALANCE.chest.expmax));
   } else if (tile.type === 'spring') {
-    state.hp = Math.min(state.maxhp, state.hp + 5);
+    state.hp = Math.min(state.maxhp, state.hp + BALANCE.spring.heal);
   }
 }
 
@@ -94,18 +106,22 @@ function spread(start) {
 }
 
 function startgame() {
-  state = { hp: 10, maxhp: 10, level: 1, exp: 0, fatigue: 10, maxfatigue: 10, gold: 0, moves: 0, str: 1, dex: 1, int: 1, potions: 1, tents: 1, rolling: false, over: false, tiles: new Map() };
+  const { hp, maxenergy, str, dex, int, gold, potions, tents } = BALANCE.start;
+  state = { hp, maxhp: hp, level: 1, exp: 0, energy: 0, maxenergy, unrolled: true, gold, str, dex, int, potions, tents, rolling: false, over: false, tiles: new Map() };
   // 중앙 마을과 주변 두 겹은 비어 있고 열린 상태로 시작
   const safe = [];
-  for (let q = -2; q <= 2; q++) {
-    for (let r = -2; r <= 2; r++) {
-      if (distanceof(q, r) > 2) continue;
+  const radius = BALANCE.map.saferadius;
+  for (let q = -radius; q <= radius; q++) {
+    for (let r = -radius; r <= radius; r++) {
+      if (distanceof(q, r) > radius) continue;
       addtile(q, r, q || r ? 'empty' : 'village');
       safe.push(state.tiles.get(key(q, r)));
     }
   }
   safe.forEach(opentile);
   state.pos = state.tiles.get(key(0, 0));
+  state.lastvillage = state.pos;
+  hover = null;
   state.camera = center(state.pos);
   [...state.tiles.values()].filter((t) => t.open).forEach(spread);
   resethero(state.camera.x, state.camera.y);
@@ -115,125 +131,181 @@ function startgame() {
   zoom = basezoom;
   returning = null;
   render();
+  rollstart();
 }
 
-const needexp = () => 5 + state.level * 5;
+async function rollstart() {
+  await rollenergy(BALANCE.dice.startenergy);
+  state.unrolled = false;
+  render();
+}
+
+const needexp = () => BALANCE.levelup.expbase + state.level * BALANCE.levelup.expperlevel;
 
 function gainexp(amount) {
   state.exp += amount;
   while (state.exp >= needexp()) {
     state.exp -= needexp();
     state.level++;
-    state.maxhp += 3;
+    state.maxhp += BALANCE.levelup.maxhp;
+    state.maxenergy += BALANCE.levelup.maxenergy;
+    ['str', 'dex', 'int'].forEach((stat) => (state[stat] += BALANCE.levelup[stat]));
     state.hp = state.maxhp;
   }
 }
 
-function die(reason) {
-  state.hp = 0;
-  state.over = true;
-  el('result').textContent = `${reason} (도달 레벨 ${state.level})`;
+const exhausted = () => state.energy === 0 && !state.unrolled;
+// 탈진 중에는 힘/민첩/지능 감소
+const statof = (name) => (exhausted() ? Math.floor(state[name] * BALANCE.exhaustion.statratio) : state[name]);
+
+// 에너지를 먼저 깎고 넘치는 피해는 체력에서 깎음
+function damage(amount) {
+  const spent = Math.min(state.energy, amount);
+  state.energy -= spent;
+  state.hp -= amount - spent;
+}
+
+const passable = (tile) => !BALANCE.map.blockedtypes.includes(tile.type);
+
+// BFS 최단 경로 (출발 타일 제외). 열린 타일만 거치며 미처치 몬스터는 우회, 닫힌 타일은 목적지만 가능
+function findpath(goal) {
+  if (!goal || goal === state.pos || !passable(goal)) return null;
+  const from = new Map([[state.pos, null]]);
+  const queue = [state.pos];
+  while (queue.length) {
+    const tile = queue.shift();
+    for (const next of neighbors(tile)) {
+      if (from.has(next) || !passable(next)) continue;
+      from.set(next, tile);
+      if (next === goal) {
+        const path = [];
+        for (let t = goal; t !== state.pos; t = from.get(t)) path.unshift(t);
+        return path;
+      }
+      if (next.open && !next.alive) queue.push(next);
+    }
+  }
+  return null;
+}
+
+// 처치한 몬스터(노란 타일)를 다시 누르면 경험치를 얻고 빈 타일이 됨
+function loot(tile) {
+  gainexp(tile.attack);
+  tile.type = 'empty';
+  tile.attack = 0;
+  spread(tile);
 }
 
 async function clicktile(tile) {
   if (state.over || state.rolling || state.busy) return;
-  const level = state.level;
-  let reason = '';
+  hover = null;
+  const lootable = tile.open && tile.type === 'monster' && !tile.alive;
+  const here = tile === state.pos;
+  const path = here ? [] : findpath(tile);
+  if (!path) return;
+  if (here && !lootable) {
+    if (tile.type === 'village') opentown();
+    return;
+  }
 
-  if (tile.open) {
-    // 처치한 몬스터(노란 타일)를 다시 누르면 경험치를 얻고 빈 타일이 됨
-    if (tile.type === 'monster') {
-      gainexp(tile.attack);
-      tile.type = 'empty';
-      tile.attack = 0;
-      spread(tile);
-    } else if (tile === state.pos) {
-      if (tile.type === 'village') opentown();
+  state.busy = true;
+  const level = state.level;
+  for (const next of path) {
+    if (state.energy > 0) state.energy = Math.max(0, state.energy - BALANCE.move.energycost);
+    const closed = !next.open;
+    const fight = next.type === 'monster' && (closed || next.alive);
+    if (closed) opentile(next); // 사망하더라도 타일은 먼저 공개
+    if (fight) {
+      damage(next.attack);
+      next.alive = state.hp < 0;
+      if (!next.alive) state.gold += BALANCE.monster.goldreward;
+    } else if (closed) {
+      reward(next);
+      spread(next);
+    }
+    state.pos = next;
+    render();
+    await wait(closed ? 120 : 30);
+    const { x, y } = center(next);
+    await jumphero(x, y, closed || fight);
+
+    if (state.hp < 0) {
+      await die();
+      state.busy = false;
       return;
     }
-  } else {
-    if (!neighbors(tile).some((n) => n.open) || state.moves < 1) return;
-    state.moves--;
-    opentile(tile);
-
-    if (tile.type === 'monster') {
-      if (state.hp <= tile.attack) reason = `공격력 ${tile.attack} 몬스터에게 쓰러졌습니다.`;
-      else {
-        state.hp -= tile.attack;
-        state.gold++;
-      }
-    } else {
-      reward(tile);
-      spread(tile);
-    }
-    if (!reason && state.fatigue === 0) {
-      state.hp--;
-      if (state.hp <= 0) reason = '탈진해서 쓰러졌습니다.';
+    if (next.type === 'village') {
+      state.lastvillage = next;
+      hero.mode = 'idle';
+      await rest();
     }
   }
 
-  // 타일을 먼저 보여준 뒤 점프 (화면은 움직이지 않음)
-  state.busy = true;
-  state.pos = tile;
-  drawmap();
-  await wait(120);
-  const { x, y } = center(tile);
-  await jumphero(x, y);
-
-  if (reason) {
-    die(reason);
-    render();
-    await playhero('death', 1100);
-    el('overlay').hidden = false;
-  } else {
-    render();
-    if (state.level > level) {
-      await playhero('levelup', 800);
-      hero.back = false;
-      hero.flip = false;
-    }
-    hero.mode = 'idle';
-    if (tile.type === 'village') opentown();
+  if (lootable) loot(tile);
+  render();
+  if (state.level > level) {
+    await playhero('levelup', 800);
+    hero.back = false;
+    hero.flip = false;
   }
+  hero.mode = 'idle';
+  if (tile.type === 'village') opentown();
   state.busy = false;
+}
+
+// 사망 연출 뒤 최근 마을에서 부활
+async function die() {
+  state.over = true;
+  await playhero('death', 1100);
+  const lost = Math.floor(state.gold * BALANCE.death.goldlossratio);
+  state.gold -= lost;
+  state.hp = Math.floor(state.maxhp * BALANCE.death.revivehpratio);
+  state.pos = state.lastvillage;
+  state.camera = center(state.pos);
+  clearTimeout(zoomtimer);
+  zoom = basezoom;
+  returning = null;
+  resethero(state.camera.x, state.camera.y);
+  el('result').textContent = `최근 마을에서 부활했습니다. 체력 ${state.hp} / ${state.maxhp}, 잃은 골드 ${lost}`;
+  el('overlay').hidden = false;
+  render();
+}
+
+async function revive() {
+  el('overlay').hidden = true;
+  await rollenergy(BALANCE.dice.innenergy);
+  state.over = false;
+  render();
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 주사위 눈 위치 (3x3 격자 번호)
-const pips = { 1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9] };
-
-function showface(value) {
-  el('dice').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9]
-    .map((cell) => (pips[value].includes(cell) ? '<i></i>' : '<span></span>'))
-    .join('');
+// assets/dice.png: 0~3 눈 1~4, 4~7 빛나는 눈 1~4
+function showface(die, value, glow = false) {
+  die.style.backgroundPosition = `${((value - 1 + (glow ? 4 : 0)) * 100) / 7}% 0`;
 }
 
-async function endturn() {
-  if (state.over || state.rolling || state.busy || state.moves > 0) return;
-  state.rolling = true;
-  state.fatigue = Math.max(0, state.fatigue - 1);
-  const result = rand(1, 4);
-  render();
-
+// 주사위를 개수만큼 굴리고, 게이지로 날려 보낸 뒤 합계를 돌려줌
+async function rolldice(table, statvalue = 0) {
+  const { count, sides } = getDiceConfig(table, statvalue);
+  const { rolls, total } = rollMultiDice(count, sides);
   const dice = el('dice');
+  const faces = rolls.map(() => document.createElement('i'));
+  dice.replaceChildren(...faces);
   dice.hidden = false;
-  const spin = dice.animate(
+  faces.forEach((die) => die.animate(
     [{ transform: 'rotate(0deg) scale(.7)' }, { transform: 'rotate(720deg) scale(1)' }],
     { duration: 900, easing: 'ease-out' }
-  );
+  ));
   for (let i = 0; i < 10; i++) {
-    showface(rand(1, 4));
+    faces.forEach((die) => showface(die, rand(1, sides)));
     await wait(90);
   }
-  await spin.finished;
-  showface(result);
-  dice.classList.add('glow');
+  faces.forEach((die, i) => showface(die, rolls[i], true));
   await wait(600);
 
-  // 빛나는 주사위가 이동력 숫자로 날아감
   const from = dice.getBoundingClientRect();
-  const to = el('moves').getBoundingClientRect();
+  const to = el('gauge').getBoundingClientRect();
   const dx = (to.left + to.width / 2 - (from.left + from.width / 2)) / scale;
   const dy = (to.top + to.height / 2 - (from.top + from.height / 2)) / scale;
   const fly = dice.animate(
@@ -242,27 +314,44 @@ async function endturn() {
   );
   await fly.finished;
   dice.hidden = true;
-  dice.classList.remove('glow');
   fly.cancel();
+  return total;
+}
 
-  state.moves += result;
+// 에너지를 주사위 결과로 새로 채움
+async function rollenergy(table) {
+  state.rolling = true;
+  render();
+  state.energy = Math.min(state.maxenergy, await rolldice(table));
   state.rolling = false;
   render();
-  el('moves').animate([{ transform: 'scale(2)' }, { transform: 'scale(1)' }], { duration: 350 });
+}
+
+// 여관/마을 휴식
+async function rest() {
+  state.hp = state.maxhp;
+  await rollenergy(BALANCE.dice.innenergy);
 }
 
 function usepotion() {
   if (state.over || state.rolling || state.busy || state.potions < 1 || state.hp >= state.maxhp) return;
   state.potions--;
-  state.hp = Math.min(state.maxhp, state.hp + 3);
+  state.hp = Math.min(state.maxhp, state.hp + BALANCE.potion.heal);
   render();
 }
 
-function usetent() {
+async function usetent() {
   if (state.over || state.rolling || state.busy || state.tents < 1) return;
   state.tents--;
-  state.hp = Math.min(state.maxhp, state.hp + Math.ceil(state.maxhp / 2));
-  state.fatigue = Math.min(state.maxfatigue, state.fatigue + 5);
+  state.rolling = true;
+  const str = statof('str');
+  const weight = BALANCE.scores.tentenergy;
+  const score = str * weight.str + statof('dex') * weight.dex;
+  render();
+  state.hp = Math.min(state.maxhp, state.hp + (await rolldice(BALANCE.dice.tenthp, str)));
+  render();
+  state.energy = Math.min(state.maxenergy, state.energy + (await rolldice(BALANCE.dice.tentenergy, score)));
+  state.rolling = false;
   render();
 }
 
@@ -273,20 +362,19 @@ const center = (tile) => ({
 });
 
 function render() {
-  el('hp').textContent = `${state.hp} / ${state.maxhp}`;
+  // 하트 뒤에 번개, 5칸마다 간격
+  const icons = [...Array(Math.max(0, state.hp)).fill(0), ...Array(state.energy).fill(1)];
+  el('gauge').innerHTML = icons.map((icon, i) => `<i class="icon${i && i % 5 === 0 ? ' gap' : ''}" style="--i:${icon}"></i>`).join('');
+  el('gauge').setAttribute('aria-label', `체력 ${state.hp}, 에너지 ${state.energy}`);
+  el('vignette').hidden = !exhausted();
   el('level').textContent = state.level;
   el('exp').textContent = `${state.exp} / ${needexp()}`;
-  el('fatigue').textContent = `${state.fatigue} / ${state.maxfatigue}${state.fatigue === 0 ? ' (탈진)' : ''}`;
   el('gold').textContent = state.gold;
-  el('moves').textContent = state.moves;
-  el('str').textContent = state.str;
-  el('dex').textContent = state.dex;
-  el('int').textContent = state.int;
+  ['str', 'dex', 'int'].forEach((name) => (el(name).textContent = statof(name)));
   [['potion', state.potions], ['tent', state.tents]].forEach(([id, count]) => {
     el(id).querySelector('small').textContent = count;
     el(id).disabled = count === 0;
   });
-  el('endturn').hidden = state.moves > 0 || state.rolling || state.over;
 
   drawmap();
 }
@@ -333,45 +421,32 @@ function drawmap() {
     const y = center(tile).y + offsety;
     if (Math.abs(x - screenwidth / 2) > screenwidth / 2 / zoom + tilew || Math.abs(y - screenheight / 2) > screenheight / 2 / zoom + tileh) return;
 
-    if (tilesheet.naturalWidth) ctx.drawImage(tilesheet, tile.sprite * tilew, 0, tilew, tileh, x - 32, y - 22, tilew, tileh);
+    drawframe(ctx, 'tiles', tile.sprite, x - 32, y - 22, tilew, tileh);
+    const overlay = (name) => drawframe(ctx, 'overlays', overlayindex[name], x - 32, y - 22, tilew, tileh);
 
     if (!tile.open) {
-      const reachable = neighbors(tile).some((n) => n.open);
-      const alpha = !reachable ? 0.75 : tile === hover ? 0.25 : 0.55;
-      hexpath(ctx, x, y, 0.92);
-      ctx.fillStyle = `rgba(245, 248, 252, ${alpha})`;
-      ctx.fill();
-    } else if (tile.type === 'monster') {
-      hexpath(ctx, x, y, 0.92);
-      ctx.fillStyle = 'rgba(255, 210, 30, .88)';
-      ctx.fill();
+      const reachable = passable(tile) && neighbors(tile).some((n) => n.open && !n.alive);
+      overlay(!reachable ? 'far' : tile === hover ? 'hover' : 'fog');
+    } else if (tile.type === 'monster' && !tile.alive) {
+      overlay('defeated');
     }
-
-    if (tile.type in placeindex && placesheet.naturalWidth) {
-      ctx.drawImage(placesheet, placeindex[tile.type] * placesize, 0, placesize, placesize, x - 16, y - 21, placesize, placesize);
-    }
-
-    if (tile === state.pos) {
-      hexpath(ctx, x, y, 0.88);
-      ctx.strokeStyle = '#e8336d';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
+    if (placetypes.includes(tile.type)) drawframe(ctx, 'objects', objectindex[tile.type], x - 16, y - 21);
+    if (tile === state.pos) overlay('current');
 
     const label = () => {
       const danger = dangerof(tile);
-      const icon = { monster: '💀', chest: '📦', spring: '⛲' }[tile.type];
+      const icon = ['monster', 'chest', 'spring'].includes(tile.type) ? objectindex[tile.type] : null;
       ctx.font = '700 19px system-ui, sans-serif';
       ctx.strokeStyle = '#111820';
       ctx.fillStyle = '#fff';
       ctx.lineWidth = 4;
       if (tile === state.pos) {
-        const text = [icon, danger || ''].join(' ').trim();
-        if (text) write(ctx, text, x, y + 15);
+        if (icon !== null) drawframe(ctx, 'objects', icon, x - 34, y - 8, 24, 24);
+        if (danger) write(ctx, danger, x, y + 15);
         return;
       }
-      if (icon) write(ctx, icon, x, danger ? y - 8 : y);
-      if (danger) write(ctx, danger, x, icon ? y + 11 : y);
+      if (icon !== null) drawframe(ctx, 'objects', icon, x - 16, danger ? y - 23 : y - 16);
+      if (danger) write(ctx, danger, x, icon !== null ? y + 13 : y);
     };
     if (tile === state.pos) currentlabel = label;
     else if (tile.open) label();
@@ -380,6 +455,18 @@ function drawmap() {
 
   drawhero(ctx, offsetx, offsety);
   if (currentlabel) currentlabel();
+  // 이동 경로의 누적 에너지 소모 미리보기
+  const path = !state.busy && !state.rolling && !state.over && findpath(hover);
+  if (path) {
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.strokeStyle = '#111820';
+    ctx.fillStyle = '#ffe27a';
+    ctx.lineWidth = 4;
+    path.forEach((tile, i) => {
+      const cost = Math.min((i + 1) * BALANCE.move.energycost, state.energy) + (tile.alive ? tile.attack : 0);
+      write(ctx, cost, center(tile).x + offsetx + 18, center(tile).y + offsety - 9);
+    });
+  }
   ctx.restore();
 }
 
@@ -449,6 +536,9 @@ const spreadof = () => {
 
 // 마우스/터치: 드래그는 시점 이동, 두 손가락/휠은 줌, 짧게 누르면 타일 선택
 const canvas = el('map');
+let presstimer = null;
+let longpressed = false;
+canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   if (event.isPrimary) {
@@ -458,6 +548,13 @@ canvas.addEventListener('pointerdown', (event) => {
   canvas.setPointerCapture(event.pointerId);
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   returning = null;
+  clearTimeout(presstimer);
+  longpressed = false;
+  if (event.pointerType !== 'mouse') {
+    hover = null;
+    const pressed = pointers.size === 1 && tileat(event);
+    if (pressed) presstimer = setTimeout(() => { longpressed = true; hover = pressed; }, 450);
+  }
   if (pointers.size === 1) {
     drag = { x: event.clientX, y: event.clientY, camera: { ...state.camera } };
     dragged = false;
@@ -484,10 +581,13 @@ canvas.addEventListener('pointermove', (event) => {
   const dy = event.clientY - drag.y;
   if (!dragged && Math.hypot(dx, dy) < 10) return;
   dragged = true;
+  clearTimeout(presstimer);
+  hover = null;
   state.camera = { x: drag.camera.x - dx / scale / zoom, y: drag.camera.y - dy / scale / zoom };
   drawmap();
 });
 canvas.addEventListener('pointerup', (event) => {
+  clearTimeout(presstimer);
   pointers.delete(event.pointerId);
   if (pinch) {
     if (!pointers.size) pinch = null;
@@ -496,9 +596,10 @@ canvas.addEventListener('pointerup', (event) => {
   if (!drag) return;
   drag = null;
   const tile = tileat(event);
-  if (!dragged && tile) clicktile(tile);
+  if (!dragged && !longpressed && tile) clicktile(tile);
 });
 canvas.addEventListener('pointercancel', (event) => {
+  clearTimeout(presstimer);
   pointers.delete(event.pointerId);
   drag = null;
   if (!pointers.size) pinch = null;
@@ -524,18 +625,19 @@ function closetown() {
 function askinn() {
   el('townlist').hidden = true;
   el('innask').hidden = false;
-  el('townmsg').textContent = state.gold < 5 ? `골드가 부족합니다. (보유 ${state.gold})` : '';
-  el('innyes').disabled = state.gold < 5;
+  el('townmsg').textContent = state.gold < BALANCE.inn.cost ? `골드가 부족합니다. (보유 ${state.gold})` : '';
+  el('innyes').disabled = state.gold < BALANCE.inn.cost;
 }
 
-function useinn() {
-  if (state.gold < 5) return;
-  state.gold -= 5;
-  state.hp = state.maxhp;
-  state.fatigue = state.maxfatigue;
-  render();
+async function useinn() {
+  if (state.rolling || state.busy || state.gold < BALANCE.inn.cost) return;
+  state.gold -= BALANCE.inn.cost;
+  state.busy = true;
+  closetown();
+  await rest();
+  state.busy = false;
   opentown();
-  el('townmsg').textContent = '체력과 피로도가 가득 찼습니다.';
+  el('townmsg').textContent = `체력이 가득 차고 에너지 ${state.energy}을 얻었습니다.`;
 }
 
 // 설명: 마우스를 올리거나 꾹 누르면 표시 (꾹 누른 뒤에는 실행하지 않음)
@@ -571,13 +673,14 @@ el('innyes').addEventListener('click', useinn);
 el('innno').addEventListener('click', opentown);
 
 window.addEventListener('resize', fit);
-tilesheet.addEventListener('load', drawmap);
-placesheet.addEventListener('load', drawmap);
+Object.values(sheets).forEach((image) => image.addEventListener('load', drawmap));
 
-el('endturn').addEventListener('click', endturn);
+el('potion').title = `포션: 체력 ${BALANCE.potion.heal} 회복`;
+el('tent').title = '텐트: 주사위를 굴려 체력과 에너지 회복';
+el('inncost').textContent = BALANCE.inn.cost;
 el('potion').addEventListener('click', usepotion);
 el('tent').addEventListener('click', usetent);
-el('restart').addEventListener('click', startgame);
+el('restart').addEventListener('click', revive);
 startgame();
 fit();
 
