@@ -185,8 +185,9 @@ function drawhero(ctx, offsetx, offsety) {
     flip = false;
   }
 
-  const sx = Math.round(x + offsetx);
-  const sy = Math.round(y + offsety) + 5; // 발 위치
+  const beside = hero.mode !== 'action' && state.pos.type in placeindex;
+  const sx = Math.round(x + offsetx) + (beside ? 18 : 0);
+  const sy = Math.round(y + offsety) + (beside ? 9 : 5); // 발 위치
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.beginPath();
   ctx.ellipse(sx, sy, 13 - lift / 8, 5 - lift / 16, 0, 0, Math.PI * 2);

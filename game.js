@@ -8,6 +8,14 @@ let dragged = false;
 let hits = []; // 클릭 판정용 화면상 타일 모양
 let hover = null;
 let scale = 1;
+const basezoom = 2;
+const minzoom = 1;
+const maxzoom = 4;
+let zoom = basezoom;
+let zoomtimer = null;
+let returning = null; // 원래 화면으로 돌아가는 중
+let pinch = null;
+const pointers = new Map();
 
 const rand = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const key = (q, r) => q + ',' + r;
@@ -86,17 +94,26 @@ function spread(start) {
 }
 
 function startgame() {
-  state = { hp: 10, maxhp: 10, level: 1, exp: 0, turns: 10, moves: 0, str: 1, dex: 1, int: 1, potions: 1, tents: 1, rolling: false, over: false, tiles: new Map() };
-  // 중앙과 주변 6칸은 적 없이 열린 상태로 시작
-  addtile(0, 0, 'empty');
-  directions.forEach(([q, r]) => addtile(q, r, 'empty'));
-  directions.forEach(([q, r]) => opentile(state.tiles.get(key(q, r))));
-  opentile(state.tiles.get(key(0, 0)));
+  state = { hp: 10, maxhp: 10, level: 1, exp: 0, fatigue: 10, maxfatigue: 10, gold: 0, moves: 0, str: 1, dex: 1, int: 1, potions: 1, tents: 1, rolling: false, over: false, tiles: new Map() };
+  // 중앙 마을과 주변 두 겹은 비어 있고 열린 상태로 시작
+  const safe = [];
+  for (let q = -2; q <= 2; q++) {
+    for (let r = -2; r <= 2; r++) {
+      if (distanceof(q, r) > 2) continue;
+      addtile(q, r, q || r ? 'empty' : 'village');
+      safe.push(state.tiles.get(key(q, r)));
+    }
+  }
+  safe.forEach(opentile);
   state.pos = state.tiles.get(key(0, 0));
   state.camera = center(state.pos);
   [...state.tiles.values()].filter((t) => t.open).forEach(spread);
   resethero(state.camera.x, state.camera.y);
   el('overlay').hidden = true;
+  closetown();
+  clearTimeout(zoomtimer);
+  zoom = basezoom;
+  returning = null;
   render();
 }
 
@@ -131,6 +148,7 @@ async function clicktile(tile) {
       tile.attack = 0;
       spread(tile);
     } else if (tile === state.pos) {
+      if (tile.type === 'village') opentown();
       return;
     }
   } else {
@@ -140,12 +158,15 @@ async function clicktile(tile) {
 
     if (tile.type === 'monster') {
       if (state.hp <= tile.attack) reason = `공격력 ${tile.attack} 몬스터에게 쓰러졌습니다.`;
-      else state.hp -= tile.attack;
+      else {
+        state.hp -= tile.attack;
+        state.gold++;
+      }
     } else {
       reward(tile);
       spread(tile);
     }
-    if (!reason && state.turns === 0) {
+    if (!reason && state.fatigue === 0) {
       state.hp--;
       if (state.hp <= 0) reason = '탈진해서 쓰러졌습니다.';
     }
@@ -172,6 +193,7 @@ async function clicktile(tile) {
       hero.flip = false;
     }
     hero.mode = 'idle';
+    if (tile.type === 'village') opentown();
   }
   state.busy = false;
 }
@@ -190,7 +212,7 @@ function showface(value) {
 async function endturn() {
   if (state.over || state.rolling || state.busy || state.moves > 0) return;
   state.rolling = true;
-  state.turns = Math.max(0, state.turns - 1);
+  state.fatigue = Math.max(0, state.fatigue - 1);
   const result = rand(1, 4);
   render();
 
@@ -240,7 +262,7 @@ function usetent() {
   if (state.over || state.rolling || state.busy || state.tents < 1) return;
   state.tents--;
   state.hp = Math.min(state.maxhp, state.hp + Math.ceil(state.maxhp / 2));
-  state.turns += 5;
+  state.fatigue = Math.min(state.maxfatigue, state.fatigue + 5);
   render();
 }
 
@@ -254,7 +276,8 @@ function render() {
   el('hp').textContent = `${state.hp} / ${state.maxhp}`;
   el('level').textContent = state.level;
   el('exp').textContent = `${state.exp} / ${needexp()}`;
-  el('turns').textContent = state.turns === 0 ? '0 (탈진)' : state.turns;
+  el('fatigue').textContent = `${state.fatigue} / ${state.maxfatigue}${state.fatigue === 0 ? ' (탈진)' : ''}`;
+  el('gold').textContent = state.gold;
   el('moves').textContent = state.moves;
   el('str').textContent = state.str;
   el('dex').textContent = state.dex;
@@ -294,6 +317,10 @@ function drawmap() {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   hits = [];
+  ctx.save();
+  ctx.translate(screenwidth / 2, screenheight / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-screenwidth / 2, -screenheight / 2);
   let currentlabel = null;
 
   const offsetx = Math.round(screenwidth / 2 - state.camera.x);
@@ -304,7 +331,7 @@ function drawmap() {
   tiles.forEach((tile) => {
     const x = center(tile).x + offsetx;
     const y = center(tile).y + offsety;
-    if (x < -tilew || x > screenwidth + tilew || y < -tileh || y > screenheight + tileh) return;
+    if (Math.abs(x - screenwidth / 2) > screenwidth / 2 / zoom + tilew || Math.abs(y - screenheight / 2) > screenheight / 2 / zoom + tileh) return;
 
     if (tilesheet.naturalWidth) ctx.drawImage(tilesheet, tile.sprite * tilew, 0, tilew, tileh, x - 32, y - 22, tilew, tileh);
 
@@ -318,6 +345,10 @@ function drawmap() {
       hexpath(ctx, x, y, 0.92);
       ctx.fillStyle = 'rgba(255, 210, 30, .88)';
       ctx.fill();
+    }
+
+    if (tile.type in placeindex && placesheet.naturalWidth) {
+      ctx.drawImage(placesheet, placeindex[tile.type] * placesize, 0, placesize, placesize, x - 16, y - 21, placesize, placesize);
     }
 
     if (tile === state.pos) {
@@ -349,13 +380,14 @@ function drawmap() {
 
   drawhero(ctx, offsetx, offsety);
   if (currentlabel) currentlabel();
+  ctx.restore();
 }
 
 // 화면 좌표에 있는 타일 찾기
 function tileat(event) {
   const rect = el('map').getBoundingClientRect();
-  const x = (event.clientX - rect.left) / scale;
-  const y = (event.clientY - rect.top) / scale;
+  const x = ((event.clientX - rect.left) / scale - screenwidth / 2) / zoom + screenwidth / 2;
+  const y = ((event.clientY - rect.top) / scale - screenheight / 2) / zoom + screenheight / 2;
   const hit = hits.find(({ points }) =>
     points.reduce((inside, a, i) => {
       const b = points[(i + 5) % 6];
@@ -380,16 +412,66 @@ function fit() {
   render();
 }
 
-// 마우스/터치: 드래그는 시점 이동, 짧게 누르면 타일 선택
+// 줌: 마지막 조작 5초 뒤 내 캐릭터와 기본 배율로 복귀
+function setzoom(value) {
+  zoom = Math.min(maxzoom, Math.max(minzoom, value));
+  returning = null;
+  clearTimeout(zoomtimer);
+  zoomtimer = setTimeout(returnview, 5000);
+  drawmap();
+}
+
+function returnview() {
+  if (pointers.size) {
+    zoomtimer = setTimeout(returnview, 500);
+    return;
+  }
+  returning = { start: performance.now(), zoom, camera: { ...state.camera } };
+}
+
+function stepview() {
+  if (!returning) return;
+  const t = Math.min(1, (performance.now() - returning.start) / 600);
+  const ease = t * t * (3 - 2 * t);
+  const goal = center(state.pos);
+  zoom = returning.zoom + (basezoom - returning.zoom) * ease;
+  state.camera = {
+    x: returning.camera.x + (goal.x - returning.camera.x) * ease,
+    y: returning.camera.y + (goal.y - returning.camera.y) * ease,
+  };
+  if (t === 1) returning = null;
+}
+
+const spreadof = () => {
+  const [a, b] = [...pointers.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+};
+
+// 마우스/터치: 드래그는 시점 이동, 두 손가락/휠은 줌, 짧게 누르면 타일 선택
 const canvas = el('map');
 canvas.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary || event.button !== 0) return;
+  if (event.button !== 0) return;
+  if (event.isPrimary) {
+    pointers.clear();
+    pinch = null;
+  }
   canvas.setPointerCapture(event.pointerId);
-  drag = { x: event.clientX, y: event.clientY, camera: { ...state.camera } };
-  dragged = false;
+  pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  returning = null;
+  if (pointers.size === 1) {
+    drag = { x: event.clientX, y: event.clientY, camera: { ...state.camera } };
+    dragged = false;
+  } else if (pointers.size === 2) {
+    drag = null;
+    pinch = { distance: spreadof(), zoom };
+  }
 });
 canvas.addEventListener('pointermove', (event) => {
-  if (!event.isPrimary) return;
+  if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (pinch) {
+    if (pointers.size >= 2) setzoom((pinch.zoom * spreadof()) / pinch.distance);
+    return;
+  }
   if (!drag) {
     const tile = tileat(event);
     if (tile !== hover) {
@@ -402,18 +484,95 @@ canvas.addEventListener('pointermove', (event) => {
   const dy = event.clientY - drag.y;
   if (!dragged && Math.hypot(dx, dy) < 10) return;
   dragged = true;
-  state.camera = { x: drag.camera.x - dx / scale, y: drag.camera.y - dy / scale };
+  state.camera = { x: drag.camera.x - dx / scale / zoom, y: drag.camera.y - dy / scale / zoom };
   drawmap();
 });
 canvas.addEventListener('pointerup', (event) => {
-  if (!event.isPrimary || !drag) return;
+  pointers.delete(event.pointerId);
+  if (pinch) {
+    if (!pointers.size) pinch = null;
+    return;
+  }
+  if (!drag) return;
   drag = null;
   const tile = tileat(event);
   if (!dragged && tile) clicktile(tile);
 });
-canvas.addEventListener('pointercancel', () => (drag = null));
+canvas.addEventListener('pointercancel', (event) => {
+  pointers.delete(event.pointerId);
+  drag = null;
+  if (!pointers.size) pinch = null;
+});
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  setzoom(zoom * Math.exp(-event.deltaY * 0.0015));
+}, { passive: false });
+
+// 마을 팝업
+function opentown() {
+  el('town').hidden = false;
+  el('townlist').hidden = false;
+  el('innask').hidden = true;
+  el('townmsg').textContent = '';
+}
+
+function closetown() {
+  el('town').hidden = true;
+  el('tip').hidden = true;
+}
+
+function askinn() {
+  el('townlist').hidden = true;
+  el('innask').hidden = false;
+  el('townmsg').textContent = state.gold < 5 ? `골드가 부족합니다. (보유 ${state.gold})` : '';
+  el('innyes').disabled = state.gold < 5;
+}
+
+function useinn() {
+  if (state.gold < 5) return;
+  state.gold -= 5;
+  state.hp = state.maxhp;
+  state.fatigue = state.maxfatigue;
+  render();
+  opentown();
+  el('townmsg').textContent = '체력과 피로도가 가득 찼습니다.';
+}
+
+// 설명: 마우스를 올리거나 꾹 누르면 표시 (꾹 누른 뒤에는 실행하지 않음)
+function addtip(button, action) {
+  let timer = null;
+  let held = false;
+  const show = () => {
+    el('tip').textContent = button.dataset.tip;
+    el('tip').hidden = false;
+  };
+  const hide = () => {
+    clearTimeout(timer);
+    el('tip').hidden = true;
+  };
+  button.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && show());
+  button.addEventListener('pointerdown', (event) => {
+    held = false;
+    if (event.pointerType !== 'mouse') timer = setTimeout(() => { held = true; show(); }, 450);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((name) => button.addEventListener(name, hide));
+  button.addEventListener('contextmenu', (event) => event.preventDefault());
+  button.addEventListener('click', () => {
+    if (!held) action();
+    held = false;
+  });
+}
+
+addtip(el('shop'), () => (el('townmsg').textContent = '상점은 준비 중입니다.'));
+addtip(el('quest'), () => (el('townmsg').textContent = '퀘스트는 준비 중입니다.'));
+addtip(el('inn'), askinn);
+el('townclose').addEventListener('click', closetown);
+el('innyes').addEventListener('click', useinn);
+el('innno').addEventListener('click', opentown);
+
 window.addEventListener('resize', fit);
 tilesheet.addEventListener('load', drawmap);
+placesheet.addEventListener('load', drawmap);
 
 el('endturn').addEventListener('click', endturn);
 el('potion').addEventListener('click', usepotion);
@@ -424,6 +583,7 @@ fit();
 
 // 캐릭터 애니메이션
 (function animate() {
+  stepview();
   drawmap();
   requestAnimationFrame(animate);
 })();

@@ -44,3 +44,18 @@ button:disabled { opacity: .4; cursor: default; }
 #popup { padding: 36px 48px; border-radius: 14px; background: #233241; text-align: center; font-size: 20px; }
 #popup p { margin: 16px 0 24px; }
 #popup button { padding: 14px 28px; font-size: 20px; }
+
+/* 골드, 마을 팝업 */
+#hud { align-items: flex-end; }
+#stats { align-self: stretch; }
+#quick { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+#goldbox { padding: 2px 0; border-radius: 8px; background: rgba(35, 50, 65, .85); text-align: center; font-size: 18px; }
+#goldbox b { color: #ffe27a; }
+.shade { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); -webkit-touch-callout: none; }
+.panel { position: relative; width: 440px; padding: 28px 36px; border-radius: 14px; background: #233241; text-align: center; font-size: 28px; }
+.panel button { min-height: 68px; padding: 10px 24px; font-size: 28px; }
+#townclose { position: absolute; right: 10px; top: 10px; width: 64px; padding: 0; }
+#townlist { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; }
+#innask p { margin: 20px 0; }
+#townmsg { margin-top: 16px; min-height: 1.4em; font-size: 24px; color: #ffe27a; }
+#tip { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 14px 24px; border-radius: 10px; background: #fff; color: #17212b; font-size: 26px; white-space: nowrap; pointer-events: none; }
